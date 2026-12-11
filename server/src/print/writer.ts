@@ -114,7 +114,7 @@ export class PdfXWriter {
 
     // CMYK JPEGs are stored with 255 meaning "no ink" (the Adobe convention
     // libvips writes), while DeviceCMYK in PDF reads 0 as "no ink" — the Decode
-    // array flips them back. color.ts:measureInk reads the same convention.
+    // array flips them back. the ink measurement uses true ink amounts, so it does not depend on this.
     await this.writeStreamObject(
       imageObj,
       `/Type /XObject /Subtype /Image /Width ${pixels.width} /Height ${pixels.height} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Decode [1 0 1 0 1 0 1 0] /Filter /DCTDecode`,

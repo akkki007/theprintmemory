@@ -7,6 +7,7 @@
 // neon covers outside the CMYK gamut, small near-black text, and very dark
 // photos that push total ink coverage.
 
+import '../env.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';

@@ -21,6 +21,8 @@ export interface ConvertedPage {
   /** Effective resolution of the source render at final trim size. */
   ppi: number;
   bleedPx: number;
+  /** Total ink coverage of the converted pixels, measured before JPEG encoding. */
+  ink: InkReport;
 }
 
 export interface ConvertOptions {
@@ -55,15 +57,22 @@ export async function convertPage(source: Buffer | string, opts: ConvertOptions)
   const ppi = sourceWidth / (opts.trimWidthMm / MM_PER_INCH);
   const bleedPx = Math.round(mmToPx(opts.bleedMm, ppi));
 
-  const jpeg = await sharp(source, { failOn: 'error' })
+  const cmyk = sharp(source, { failOn: 'error' })
     .extend({ top: bleedPx, bottom: bleedPx, left: bleedPx, right: bleedPx, extendWith: 'mirror' })
     .withIccProfile(opts.iccProfile)
-    .toColourspace('cmyk')
-    // 4:4:4 keeps small dark text from bleeding across channels.
-    .jpeg({ quality: opts.jpegQuality, chromaSubsampling: '4:4:4', mozjpeg: false })
-    .toBuffer();
+    .toColourspace('cmyk');
 
-  return { jpeg, sourceWidth, sourceHeight, width: sourceWidth + bleedPx * 2, height: sourceHeight + bleedPx * 2, ppi, bleedPx };
+  // One conversion, two outputs: the JPEG that goes into the PDF, and the raw CMYK
+  // samples the ink is measured from. (Reading the JPEG back through sharp returns
+  // sRGB, not CMYK, so it cannot be measured.)
+  const [jpeg, raw] = await Promise.all([
+    // 4:4:4 keeps small dark text from bleeding across channels.
+    cmyk.clone().jpeg({ quality: opts.jpegQuality, chromaSubsampling: '4:4:4', mozjpeg: false }).toBuffer(),
+    cmyk.clone().raw().toBuffer({ resolveWithObject: true }),
+  ]);
+  const ink = measureInk(raw.data, raw.info.channels);
+
+  return { jpeg, sourceWidth, sourceHeight, width: sourceWidth + bleedPx * 2, height: sourceHeight + bleedPx * 2, ppi, bleedPx, ink };
 }
 
 export interface InkReport {
@@ -80,26 +89,22 @@ export interface InkReport {
 }
 
 /**
- * Reads back the encoded CMYK JPEG and measures total area coverage.
- *
- * libvips stores CMYK samples inverted (255 = no ink), the same convention
- * Adobe uses and the one pdf-lib's `Decode [1 0 1 0 1 0 1 0]` array undoes,
- * so ink% is (255 - sample) / 255.
+ * Measures total area coverage (C+M+Y+K, %) of raw CMYK samples straight out of
+ * the ICC conversion, where each sample is its ink amount (255 = full ink).
+ * The JPEG written to the PDF stores the same values inverted; that is the
+ * writer's concern, not this measurement's.
  */
-export async function measureInk(cmykJpeg: Buffer, sampleStride = 4): Promise<InkReport> {
-  const image = sharp(cmykJpeg);
-  const meta = await image.metadata();
-  if (meta.space !== 'cmyk' || meta.channels !== 4) return { maxInkPct: 0, p999InkPct: 0, meanInkPct: 0, isCmyk: false };
+export function measureInk(cmyk: Buffer, channels: number, sampleStride = 4): InkReport {
+  if (channels !== 4) return { maxInkPct: 0, p999InkPct: 0, meanInkPct: 0, isCmyk: false };
 
-  const { data, info } = await image.raw().toBuffer({ resolveWithObject: true });
   // Coverage runs 0…1020 (four channels of 0…255), small enough to histogram.
   const histogram = new Uint32Array(1021);
   let max = 0;
   let total = 0;
   let counted = 0;
-  const step = Math.max(1, sampleStride) * info.channels;
-  for (let i = 0; i + 3 < data.length; i += step) {
-    const ink = (255 - data[i]) + (255 - data[i + 1]) + (255 - data[i + 2]) + (255 - data[i + 3]);
+  const step = Math.max(1, sampleStride) * 4;
+  for (let i = 0; i + 3 < cmyk.length; i += step) {
+    const ink = cmyk[i] + cmyk[i + 1] + cmyk[i + 2] + cmyk[i + 3];
     if (ink > max) max = ink;
     histogram[ink]++;
     total += ink;
