@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import type { BookOptions } from '../../../shared/pricing.ts';
-import { convertPage, measureInk, type InkReport } from './color.ts';
+import { convertPage, type InkReport } from './color.ts';
 import { printConfig, type PrintConfig } from './config.ts';
 import { mmToPt, pageGeometry, printFileName } from './spec.ts';
 import { PdfXWriter } from './writer.ts';
@@ -159,7 +159,7 @@ export async function buildPrintPdf(input: BuildInput): Promise<BuildResult> {
         iccProfile: cfg.iccProfile,
         jpegQuality: cfg.jpegQuality,
       });
-      const ink = await measureInk(converted.jpeg);
+      const ink = converted.ink;
       if (!ink.isCmyk) throw new PrintBuildError(`Page ${i + 1} did not convert to CMYK — check the ICC profile at ${cfg.iccProfile}`);
 
       await writer.addPage(converted.jpeg, { width: converted.width, height: converted.height });

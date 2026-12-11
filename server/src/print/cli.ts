@@ -8,6 +8,7 @@
 // is readable instead of buried in the queue's retry log. Use --dry-run to leave
 // the database untouched.
 
+import '../env.ts';
 import path from 'node:path';
 import { orders, printFiles } from '../db.ts';
 import { pagesDir, printDir } from '../paths.ts';
