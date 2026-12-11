@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit -p .",
     "print:pdf": "tsx src/print/cli.ts",
     "print:sample": "tsx src/print/sample.ts",
-    "admin:user": "tsx src/admin/cli.ts"
+    "admin:user": "tsx src/admin/cli.ts",
+    "email:test": "tsx src/email/test.ts"
   },
   "dependencies": {
     "express": "^5.2.1",
